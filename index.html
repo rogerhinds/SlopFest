@@ -1,0 +1,60 @@
+<!doctype html><html lang=en-GB><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SlopFest • Codespaces test</title>
+<style>
+*{box-sizing:border-box}body{margin:4vh auto;padding:0 16px;max-width:820px;background:#16152d;color:#fff5db;font:16px/1.45 monospace}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1{font:bold clamp(32px,7vw,56px) monospace;letter-spacing:-3px;color:#ffdc6b;text-shadow:3px 4px #e45275;margin:0}section,aside{background:#292744;padding:12px;margin:14px 0;border:2px solid #494768}b{color:#70f5bf}canvas{width:100%;image-rendering:pixelated;display:block;border:4px solid #fff4ca;cursor:crosshair}button{background:#ffd86a;font:bold 16px monospace;color:#211a39;padding:10px 18px;border:0;box-shadow:0 4px #ce6064;cursor:pointer}footer{margin:16px 0}small{color:#c8c5e6}aside{overflow-wrap:anywhere}
+</style>
+<header><h1>SLOPFEST</h1><strong>CLOUD TEST / 02</strong></header>
+<section><b>1 • Page loaded</b><b id=server>2 • Enter code</b><b id=count>3 • Waiting</b></section>
+<form><label>Class code <input maxlength="8" required autocomplete="off" style="font:inherit;padding:8px;width:10em;text-transform:uppercase"></label> <button>Join</button></form><br>
+<canvas width=320 height=160 aria-label="Festival field. Click to move or use arrow keys."></canvas>
+<footer><span id=me>Enter the code from the teacher’s terminal.</span><button disabled>Wave ✦</button></footer>
+<small>Click the field or use WASD / arrow keys. Ask a second player to wave and move. Their wave count and position should change here.</small>
+<p id=list aria-live=polite></p><aside id=info></aside>
+<script>
+const $=s=>document.querySelector(s),c=$('canvas'),g=c.getContext('2d'),btn=$('footer button')
+const key=Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('')
+let x=35+Math.floor(Math.random()*245),y=70+Math.floor(Math.random()*76),waves=0,id,players=[]
+const rect=(x,y,w,h,k)=>{g.fillStyle=k;g.fillRect(x,y,w,h)}
+function draw(){
+rect(0,0,320,160,'#56bb87')
+for(let i=0;i<200;i++)rect(i*61%320,i*79%160,2,2,i%7?'#42a477':'#ffe689')
+rect(0,91,320,24,'#eebb79');rect(144,0,32,160,'#eebb79')
+for(let i=0;i<5;i++){
+let a=8+i*64,t=['#ee5576','#7964d9','#238fb8','#ed7841','#ed5576'][i]
+rect(a,5,48,32,'#322644');rect(a+3,26,42,8,t)
+for(let j=0;j<8;j++){let h=j%2?t:'#fff4c4';rect(a+6*j,6,6,11+j%2*3,h)}
+rect(a+20,20,8,6,'#ffbd86')
+}
+g.font='bold 9px monospace';g.textAlign='center'
+for(let p of [...players.filter(p=>p.id!==id),{x,y,id:id||'?'}]){
+let a=p.x,b=p.y,k=p.id===id?'#ffe477':'#ff84bd'
+rect(a-6,b-13,12,14,'#26223f');rect(a-4,b-11,8,5,'#ffbb88');rect(a-5,b-5,10,4,k)
+rect(a-6,b-15,12,4,k);rect(a-2,b-10,1,2,'black');rect(a+2,b-10,1,2,'black')
+rect(a-8,b-26,16,10,'#26223f');g.fillStyle=k;g.fillText(p.id,a,b-18)
+}}
+function move(a,b){x=Math.max(8,Math.min(312,Math.round(a)));y=Math.max(53,Math.min(152,Math.round(b)));draw()}
+c.onclick=e=>move(e.offsetX*320/c.clientWidth,e.offsetY*160/c.clientHeight)
+onkeydown=e=>{let d={arrowleft:[-5,0],a:[-5,0],arrowright:[5,0],d:[5,0],arrowup:[0,-5],w:[0,-5],arrowdown:[0,5],s:[0,5]}[e.key.toLowerCase()];if(d){e.preventDefault();move(x+d[0],y+d[1])}}
+btn.onclick=()=>waves++
+draw()
+let code=''
+$('form').onsubmit=e=>{e.preventDefault();code=$('input').value.trim().toUpperCase();$('form').hidden=true;poll()}
+async function poll(){
+let ok=false,start=performance.now()
+try{
+let r=await fetch('/festival-sync?'+new URLSearchParams({key,x,y,waves}),{method:'POST',headers:{'X-Festival':code},signal:AbortSignal.timeout(3500)})
+if(r.status===403){$('form').hidden=false;btn.disabled=true;$('#server').textContent='2 • Code rejected';$('#info').textContent='Check the latest code in the Codespace terminal.';$('#count').textContent='3 • Offline';return}
+if(!r.ok)throw Error('HTTP '+r.status)
+let data=await r.json();players=data.players;id=data.id
+$('#server').textContent='2 • Server OK'
+$('#count').textContent='3 • '+players.length+' connected'
+$('#me').textContent='You are #'+id+' • '+Math.round(performance.now()-start)+' ms'
+let line=players.map(p=>'#'+p.id+' waved × '+p.waves).join('   /   ')
+if($('#list').textContent!==line)$('#list').textContent=line
+$('#info').textContent='Connected via '+location.origin+' • Each browser tab counts as one player.'
+draw();ok=true
+}catch(e){
+$('#server').textContent='2 • No sync';$('#count').textContent='3 • Offline';$('#me').textContent='No live data';$('#list').textContent='';players=[];draw()
+$('#info').textContent='Sync failed ('+e.message+'). Check the Codespace is running and port 3000 is shared. Retrying…'
+}
+btn.disabled=!ok;setTimeout(poll,ok?250:2000)}
+</script></html>
