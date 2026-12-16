@@ -1,26 +1,35 @@
-const code=require('node:crypto').randomBytes(4).toString('hex').toUpperCase()
+const {randomBytes}=require('node:crypto')
 const page=require('node:fs').readFileSync(__dirname+'/index.html')
-const players=new Map()
-let nextNumber=1
-require('node:http').createServer((req,res)=>{
- if(req.method==='GET'&&req.url.split('?')[0]==='/'){
- res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'})
- return res.end(page)}
- sync(req,res,()=>{res.writeHead(404);res.end()})
-}).listen(3000,'0.0.0.0',()=>console.log('SlopFest | Port 3000 | Class code '+code))
-function sync(req,res,next) {
-  if(req.url.split('?')[0] !== '/festival-sync') return next()
-  res.setHeader('Cache-Control','no-store')
-  res.setHeader('Content-Type','application/json')
-  function fail(code){res.statusCode=code;res.end('{}')}
-  if(req.method!=="POST"||req.headers["x-festival"]!==code)return fail(403)
-  const q=new URL(req.url,'http://localhost').searchParams
-  const key=q.get('key'), x=Number(q.get('x')), y=Number(q.get('y')), waves=Number(q.get('waves'))
-  if(!/^[a-f0-9]{24}$/.test(key||'')||![x,y,waves].every(Number.isSafeInteger)||x<8||x>312||y<53||y>152||waves<0) return fail(400)
-  const now=Date.now()
-  for(const [id,p] of players) if(now-p.time>6000) players.delete(id)
-  if(players.size>=40&&!players.has(key)) return fail(429)
-  const id=players.get(key)?.id||nextNumber++
-  players.set(key,{id,x,y,waves,time:now})
-  res.end(JSON.stringify({id,players:[...players.values()]}))
+const rooms=new Map()
+for(let i=1;i<=3;i++){
+ const code=randomBytes(4).toString('hex').toUpperCase()
+ rooms.set(code,{i,players:new Map(),next:1})
+ console.log('Class '+i+' • '+code)
 }
+require('node:http').createServer((req,res)=>{
+ res.setHeader('Cache-Control','no-store')
+ res.setHeader('X-Content-Type-Options','nosniff')
+ function reply(status,data={}){res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))}
+ if(req.method==='GET'&&req.url==='/offline.html'){res.writeHead(200,{'Content-Type':'text/html','Content-Disposition':'attachment; filename=SlopFest.html'});return res.end(page)}
+ if(req.method==='GET'&&['/','/index.html'].includes(req.url.split('?')[0])){
+ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(page)}
+ if(req.method!=='POST'||req.url!=='/festival-sync')return reply(404)
+ const room=rooms.get(req.headers['x-festival'])
+ if(!room)return reply(403)
+ let body=''
+ req.on('data',chunk=>{if(body.length<1024)body+=chunk})
+ req.on('end',()=>{
+ try{
+ if(body.length>1024)return reply(400)
+ const {key,x,y,colour,scores,wave,activity}=JSON.parse(body)
+ const range=(v,n)=>Number.isInteger(v)&&v>=0&&v<=n
+ if(typeof key!=='string'||!/^[a-f0-9]{24}$/.test(key)||!range(x,800)||!range(y,440)||!range(colour,5)||!range(activity,10)||typeof wave!=='boolean'||!Array.isArray(scores)||scores.length!==10||!scores.every(v=>range(v,100)))return reply(400)
+ const now=Date.now(),ps=room.players
+ for(const [k,p] of ps)if(now-p.time>20000)ps.delete(k)
+ if(ps.size>=40&&!ps.has(key))return reply(429)
+ const id=ps.get(key)?.id||room.next++
+ ps.set(key,{id,x,y,colour,score:scores.reduce((a,b)=>a+b,0),wave,activity,time:now})
+ reply(200,{id,room:room.i,players:[...ps.values()]})
+ }catch{reply(400)}
+ })
+}).listen(3000,'0.0.0.0',()=>console.log('SlopFest • port 3000'))
